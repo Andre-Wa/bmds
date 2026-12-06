@@ -191,6 +191,7 @@ class UsbHost {
                                 bool            reportProtocol = false; // a mouse's reports decoded by layout
                                 bool            numbered = false;       // a keyboard (not boot) whose reports carry an ID
                                 uint8_t         keyboardId = 0;         // that ID: the other IDs' reports are its mouse's
+                                uint8_t         traced = 0;             // TEMP: raw reports logged so far (numbered keyboards)
                                 uint32_t        attachedMs = 0;         // uptime when it was attached
                                 bool            armed = false;          // a report transfer asked for
                                 uint32_t        retryMs = 0;            // when to ask again (not armed)

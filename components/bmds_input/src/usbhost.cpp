@@ -622,6 +622,14 @@ void UsbHost::hidReport(uint8_t address, uint8_t instance, const uint8_t *data, 
                 ++h->reports;
         }
         if (h != nullptr && h->kind == Hid::Kind::Keyboard) {
+                // TEMP, to be removed once numbered keyboards are known to work: the first reports, raw.
+                if (h->numbered && h->traced < 24) {
+                        ++h->traced;
+                        char hex[3 * 16 + 1] = {};
+                        for (uint16_t i = 0; i < length && i < 16; ++i)
+                                std::snprintf(hex + 3 * i, sizeof(hex) - 3 * i, "%02x ", unsigned(data[i]));
+                        bmdsInfo("USB: %u: keyboard report, %u bytes: %s", address, unsigned(length), hex);
+                }
                 // A numbered keyboard's report starts with its ID; another ID's is its mouse's.
                 const uint8_t *keys = data;
                 uint16_t       keysLength = length;
