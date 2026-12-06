@@ -242,7 +242,7 @@ Error UsbHost::start() {
         }
         if (board.hubReset.isValid()) {
                 gpio_config_t io = {};
-                io.pin_bit_mask = 1ull << board.hubReset.gpio;
+                io.pin_bit_mask = bmds::gpioMask(board.hubReset.gpio);
                 io.mode = GPIO_MODE_OUTPUT;
                 setHubReset(board.hubReset, true);
                 if (gpio_config(&io) != ESP_OK) return Error::IoError;

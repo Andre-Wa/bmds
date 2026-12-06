@@ -194,7 +194,7 @@ namespace {
                         // powered by default, and stays so without a glitch.
                         setPower(true);
                         gpio_config_t power = {};
-                        power.pin_bit_mask = 1ull << sd.powerOn.gpio;
+                        power.pin_bit_mask = bmds::gpioMask(sd.powerOn.gpio);
                         power.mode = GPIO_MODE_OUTPUT;
                         const esp_err_t err = gpio_config(&power);
                         if (err != ESP_OK) return Error::fromEspErr(err);
@@ -202,7 +202,7 @@ namespace {
                 if (!sd.cardDetect.isValid()) return Error();
                 // The pull-up is on the board (powered by the IO supply).
                 gpio_config_t detect = {};
-                detect.pin_bit_mask = 1ull << sd.cardDetect.gpio;
+                detect.pin_bit_mask = bmds::gpioMask(sd.cardDetect.gpio);
                 detect.mode = GPIO_MODE_INPUT;
                 detect.intr_type = GPIO_INTR_ANYEDGE;
                 esp_err_t err = gpio_config(&detect);

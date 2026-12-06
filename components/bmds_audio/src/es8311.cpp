@@ -61,7 +61,7 @@ Error Es8311::attach() {
                 const auto pin = static_cast<gpio_num_t>(_power.gpio);
                 (void)gpio_set_level(pin, _power.activeLow ? 0 : 1);
                 gpio_config_t io = {};
-                io.pin_bit_mask = 1ull << _power.gpio;
+                io.pin_bit_mask = bmds::gpioMask(_power.gpio);
                 io.mode = GPIO_MODE_OUTPUT;
                 if (gpio_config(&io) != ESP_OK) {
                         _fault = {Error::IoError, -1, 0, 0, "power pin"};

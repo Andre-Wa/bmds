@@ -11,10 +11,15 @@ menu "BMDS board"
         config BMDS_BOARD_OLIMEX_ESP32P4_PC
             bool "Olimex ESP32-P4-PC"
             depends on IDF_TARGET_ESP32P4
+
+        config BMDS_BOARD_GUITION_JC4880P443C
+            bool "GUITION JC4880P443C_I_W (ESP32-P4 + ESP32-C6, 4.3in 480x800 DSI panel)"
+            depends on IDF_TARGET_ESP32P4
     endchoice
 
     config BMDS_BOARD_DIR
         string
         default "olimex_esp32p4_pc" if BMDS_BOARD_OLIMEX_ESP32P4_PC
+        default "guition_jc4880p443c" if BMDS_BOARD_GUITION_JC4880P443C
 
 endmenu

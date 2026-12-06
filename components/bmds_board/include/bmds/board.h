@@ -45,6 +45,17 @@ struct GpioLine {
                 constexpr bool isValid() const { return gpio != NoGpio; }
 };
 
+/**
+ * @brief The `gpio_config_t::pin_bit_mask` bit of a GPIO, or 0 for `NoGpio`.
+ *
+ * Not a bare `1ull << gpio`: with a board that lacks the pin, the compiler folds the board
+ * definition's -1 into the shift and rejects it as a negative shift count, even where the code
+ * is guarded by `isValid()`.
+ */
+constexpr uint64_t gpioMask(GpioNum gpio) {
+        return gpio == NoGpio ? 0ull : (1ull << static_cast<unsigned>(gpio));
+}
+
 /** @brief How a MemSpace maps onto the ESP-IDF heap. */
 struct BoardMemSpace {
                 uint32_t heapCaps = 0; ///< `MALLOC_CAP_*` flags used to allocate from this space.
@@ -97,6 +108,7 @@ struct BoardSdCard {
 enum class BoardDisplayBridge : uint8_t {
         None,    ///< No display.
         Lt8912b, ///< Lontium LT8912B MIPI-DSI to HDMI.
+        St7701s, ///< Sitronix ST7701S panel straight on MIPI-DSI (no bridge): `reset`, `backlight`, `hRes`, `vRes`.
 };
 
 /** @brief Display output. */
@@ -110,6 +122,10 @@ struct BoardDisplay {
                 uint16_t           phyLdoMv = 0;                      ///< DSI PHY LDO voltage in mV.
                 GpioLine           reset = {};                        ///< Bridge reset (asserted = in reset).
                 bool               hasDdc = false;                    ///< HDMI DDC (EDID) reachable on `i2c`.
+                GpioLine           backlight = {};                    ///< Panel backlight enable/PWM (asserted = lit); panels only.
+                uint16_t           hRes = 0;                          ///< Panel native width in pixels (panels only; 0 = set by EDID).
+                uint16_t           vRes = 0;                          ///< Panel native height in pixels (panels only).
+                uint16_t           pixelClockKhz = 0;                 ///< Panel pixel clock in kHz (panels only).
 };
 
 /** @brief USB host port (USB 2.0 HS OTG, possibly behind a hub). */
@@ -161,6 +177,36 @@ struct BoardAudio {
                 GpioNum         dout = NoGpio;                 ///< I2S data out of the SoC (to the DAC).
                 GpioNum         din = NoGpio;                  ///< I2S data into the SoC (from the ADC).
                 GpioLine        powerOn = {};                  ///< Codec supply enable (asserted = powered).
+                GpioLine        paEnable = {};                 ///< External speaker amplifier enable (asserted = amplifier on).
+};
+
+/** @brief Touch controller chips. */
+enum class BoardTouchController : uint8_t {
+        None, ///< No touch panel.
+        Gt911, ///< Goodix GT911 capacitive touch controller (I2C).
+};
+
+/** @brief Capacitive touch panel. */
+struct BoardTouch {
+                BoardTouchController controller = BoardTouchController::None; ///< Controller chip.
+                BoardI2c             i2c = BoardI2c::Main;                    ///< Bus it is on.
+                uint8_t              i2cAddr = 0;                             ///< Primary 7-bit I2C address.
+                uint8_t              i2cAddrAlt = 0;                          ///< Alternate address to probe (0 = none).
+                GpioLine             reset = {};                              ///< Controller reset (asserted = in reset).
+                GpioLine             irq = {};                                ///< Interrupt (asserted = touch data ready).
+};
+
+/** @brief A radio coprocessor (ESP32-C6 running ESP-Hosted over SDIO) on its own SDMMC slot. */
+struct BoardCoprocessor {
+                bool     present = false; ///< The board has one.
+                uint8_t  slot = 1;        ///< SDMMC host slot it uses (the card has slot 0).
+                GpioNum  clk = NoGpio;    ///< SDIO CLK GPIO.
+                GpioNum  cmd = NoGpio;    ///< SDIO CMD GPIO.
+                GpioNum  d0 = NoGpio;     ///< SDIO D0 GPIO.
+                GpioNum  d1 = NoGpio;     ///< SDIO D1 GPIO.
+                GpioNum  d2 = NoGpio;     ///< SDIO D2 GPIO.
+                GpioNum  d3 = NoGpio;     ///< SDIO D3 GPIO.
+                GpioLine reset = {};      ///< Coprocessor reset (asserted = in reset).
 };
 
 /**
@@ -233,6 +279,8 @@ struct Board {
                 BoardUsbHost  usbHost = {};          ///< USB host.
                 BoardEthernet ethernet = {};         ///< Ethernet.
                 BoardAudio    audio = {};            ///< Audio.
+                BoardTouch    touch = {};            ///< Touch panel.
+                BoardCoprocessor coprocessor = {};   ///< Radio coprocessor (Wi-Fi/Bluetooth).
                 BoardSerialReader serial = noSerial;     ///< Reads its serial number.
                 Span<const BoardPin>       pins; ///< Every pad the board connects, by GPIO (`devplan/io.md` §3.1).
                 Span<const BoardConnector> connectors;            ///< Where pads are brought out.
@@ -320,6 +368,17 @@ namespace Detail {
                         b.audio.dout,
                         b.audio.din,
                         b.audio.powerOn.gpio,
+                        b.audio.paEnable.gpio,
+                        b.display.backlight.gpio,
+                        b.touch.reset.gpio,
+                        b.touch.irq.gpio,
+                        b.coprocessor.clk,
+                        b.coprocessor.cmd,
+                        b.coprocessor.d0,
+                        b.coprocessor.d1,
+                        b.coprocessor.d2,
+                        b.coprocessor.d3,
+                        b.coprocessor.reset.gpio,
                 };
                 for (GpioNum g : used)
                         if (!boardHasPin(b, g)) return false;

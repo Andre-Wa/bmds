@@ -407,7 +407,7 @@ Error EthernetDevice::resetPhy() {
         if (!reset.isValid()) return Error::Ok;
         const auto    pin = static_cast<gpio_num_t>(reset.gpio);
         gpio_config_t io = {};
-        io.pin_bit_mask = 1ull << reset.gpio;
+        io.pin_bit_mask = bmds::gpioMask(reset.gpio);
         io.mode = GPIO_MODE_OUTPUT;
         (void)gpio_set_level(pin, reset.activeLow ? 0 : 1);
         const esp_err_t err = gpio_config(&io);

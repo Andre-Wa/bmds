@@ -1,0 +1,15 @@
+# Overlay for the GUITION JC4880P443C_I_W board: add it AFTER sdkconfig.defaults (a later file wins).
+#
+#   idf.py -B build-guition -DSDKCONFIG=build-guition/sdkconfig \
+#          -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.guition" set-target esp32p4
+#   idf.py -B build-guition -DSDKCONFIG=build-guition/sdkconfig \
+#          -DSDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.guition" build
+#
+# The chip is an ESP32-P4 v1.3 (esptool 2026-12-05): sdkconfig.defaults' ESP32P4_SELECTS_REV_LESS_V3
+# already applies, as on the Olimex board.
+CONFIG_BMDS_BOARD_GUITION_JC4880P443C=y
+
+# The flash is not a Winbond W25Q128JV (JEDEC manufacturer 0x68, device 0x4018): QIO is unproven
+# with it. Dual I/O first, as p4da-v2 runs it; QIO is a later, separate step.
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=n
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
