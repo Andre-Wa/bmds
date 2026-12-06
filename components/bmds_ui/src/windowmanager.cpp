@@ -2104,16 +2104,21 @@ void WindowManager::drawBand() {
                                  uint16_t(b.height - 2 * BandRing)}};
         size_t      bytes = 0;
         _bandPieces.clear();
+        // A patch holds a row's bytes (`Surface::patch()`): a piece is at most that, so a narrow
+        // surface gets narrower pieces and fewer rows than the constants, made for a wide one.
+        const size_t   budget = _surface->stride() / StripAlign * StripAlign;
+        const uint32_t pieceWidth = std::max<uint32_t>(
+                Align, std::min<uint32_t>(BandPieceWidth, budget / (Surface::BytesPerPixel * BandRing)) & ~(Align - 1u));
         for (const Rect &s : strips) {
                 if (s.isEmpty()) continue;
                 const uint32_t left = s.x & ~(Align - 1u), right = (s.right() + Align - 1u) & ~(Align - 1u);
                 const bool     across = s.height == BandRing && s.width > BandRing;
-                for (uint32_t x = left; x < right; x += across ? BandPieceWidth : right - left) {
-                        for (uint32_t y = s.y; y < s.bottom(); y += across ? s.height : BandPieceRows) {
-                                const uint32_t w =
-                                        across ? std::min<uint32_t>(BandPieceWidth, right - x) : right - left;
-                                const uint32_t h =
-                                        across ? s.height : std::min<uint32_t>(BandPieceRows, s.bottom() - y);
+                const uint32_t pieceRows = std::max<uint32_t>(
+                        1, std::min<uint32_t>(BandPieceRows, budget / (size_t(right - left) * Surface::BytesPerPixel)));
+                for (uint32_t x = left; x < right; x += across ? pieceWidth : right - left) {
+                        for (uint32_t y = s.y; y < s.bottom(); y += across ? s.height : pieceRows) {
+                                const uint32_t w = across ? std::min<uint32_t>(pieceWidth, right - x) : right - left;
+                                const uint32_t h = across ? s.height : std::min<uint32_t>(pieceRows, s.bottom() - y);
                                 const Rect piece{uint16_t(x), uint16_t(y), uint16_t(w), uint16_t(h)};
                                 if (_bandPieces.append(BandPiece{piece, uint32_t(bytes)}).isError()) {
                                         _bandPieces.clear();

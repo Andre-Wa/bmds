@@ -42,6 +42,7 @@
 #include <bmds/tmpfs.h>
 #include <bmds/update.h>
 #include <bmds/usbdevice.h>
+#include <bmds/touch.h>
 #include <bmds/usbhost.h>
 #include <bmds/usbserialconsole.h>
 #include <bmds/vfs.h>
@@ -125,6 +126,7 @@ namespace {
                 {"input", bmds::Input::init},
                 {"pads", bmds::Pads::init},                // the gamepads' table; before USB attaches any
                 {"controls", bmds::ProgramControls::init}, // programs' actions, changed live
+                {"touch", bmds::Touch::init},              // the touch panel as a pointer (after i2c, io and input)
                 {"gui", startGui},                         // programs' windows (gui_open), while the window system runs
                 {"usb", bmds::UsbHost::init},
                 {"usbdev", startUsbDevice},           // usb/device/mode: the console port as a USB device

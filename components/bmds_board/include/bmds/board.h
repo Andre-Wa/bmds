@@ -194,6 +194,9 @@ struct BoardTouch {
                 uint8_t              i2cAddrAlt = 0;                          ///< Alternate address to probe (0 = none).
                 GpioLine             reset = {};                              ///< Controller reset (asserted = in reset).
                 GpioLine             irq = {};                                ///< Interrupt (asserted = touch data ready).
+                bool                 swapXy = false;  ///< The controller's x is the screen's y (the panel turned).
+                bool                 invertX = false; ///< The screen's x runs the other way (after `swapXy`).
+                bool                 invertY = false; ///< The screen's y runs the other way (after `swapXy`).
 };
 
 /** @brief A radio coprocessor (ESP32-C6 running ESP-Hosted over SDIO) on its own SDMMC slot. */
