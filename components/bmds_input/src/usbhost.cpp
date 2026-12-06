@@ -394,7 +394,7 @@ void UsbHost::setLocks(uint8_t locks) {
                 if (h.kind != Hid::Kind::Keyboard) continue;
                 h.keys.setLocks(locks);
                 h.leds = locks;
-                (void)tuh_hid_set_report(h.address, h.instance, 0, HID_REPORT_TYPE_OUTPUT, &h.leds, 1);
+                if (!h.numbered) (void)tuh_hid_set_report(h.address, h.instance, 0, HID_REPORT_TYPE_OUTPUT, &h.leds, 1);
         }
         return;
 }
@@ -502,12 +502,19 @@ void UsbHost::stringArrived(uint8_t address, bool product, bool ok) {
 // protocol may leave it out), decoded by the layout (devplan/input.md §5a). A joystick or game pad
 // is attached to Pads (devplan/controls.md §7a).
 void UsbHost::hidMounted(uint8_t address, uint8_t instance, Span<const uint8_t> descriptor) {
-        const uint8_t     protocol = tuh_hid_interface_protocol(address, instance);
-        Hid::Kind         kind = protocol == HID_ITF_PROTOCOL_KEYBOARD ? Hid::Kind::Keyboard
-                                 : protocol == HID_ITF_PROTOCOL_MOUSE  ? Hid::Kind::Mouse
-                                                                       : Hid::Kind::None;
-        const MouseLayout layout = kind == Hid::Kind::Keyboard ? MouseLayout() : MouseLayout::parse(descriptor);
-        if (kind == Hid::Kind::None && layout.isValid()) kind = Hid::Kind::Mouse; // in report protocol already
+        const uint8_t protocol = tuh_hid_interface_protocol(address, instance);
+        Hid::Kind     kind = protocol == HID_ITF_PROTOCOL_KEYBOARD ? Hid::Kind::Keyboard
+                             : protocol == HID_ITF_PROTOCOL_MOUSE  ? Hid::Kind::Mouse
+                                                                   : Hid::Kind::None;
+        // A keyboard of protocol "none" (KMK, QMK, CircuitPython): numbered reports, often a mouse beside it.
+        const KeyboardLayout keyboard =
+                protocol == HID_ITF_PROTOCOL_NONE ? KeyboardLayout::parse(descriptor) : KeyboardLayout();
+        const MouseLayout layout = protocol == HID_ITF_PROTOCOL_KEYBOARD ? MouseLayout() : MouseLayout::parse(descriptor);
+        if (kind == Hid::Kind::None && keyboard.isValid()) {
+                kind = Hid::Kind::Keyboard; // in report protocol already
+        } else if (kind == Hid::Kind::None && layout.isValid()) {
+                kind = Hid::Kind::Mouse; // in report protocol already
+        }
         Hid    *free = nullptr;
         uint8_t locks = 0;
         for (Hid &h : _hid) {
@@ -541,7 +548,10 @@ void UsbHost::hidMounted(uint8_t address, uint8_t instance, Span<const uint8_t> 
         free->instance = instance;
         free->pad = pad;
         free->layout = layout;
-        free->reportProtocol = kind == Hid::Kind::Mouse && protocol == HID_ITF_PROTOCOL_NONE;
+        free->numbered = kind == Hid::Kind::Keyboard && keyboard.isValid();
+        free->keyboardId = free->numbered ? keyboard.reportId() : 0;
+        free->reportProtocol = (kind == Hid::Kind::Mouse && protocol == HID_ITF_PROTOCOL_NONE) ||
+                               (free->numbered && layout.isValid());
         free->attachedMs = static_cast<uint32_t>(System::uptimeUs() / 1000);
         free->lastMs = free->attachedMs;
         {
@@ -549,7 +559,12 @@ void UsbHost::hidMounted(uint8_t address, uint8_t instance, Span<const uint8_t> 
                 ++(kind == Hid::Kind::Keyboard ? _stats.keyboards : kind == Hid::Kind::Pad ? _stats.pads : _stats.mice);
         }
         if (kind == Hid::Kind::Keyboard) {
-                bmdsInfo("USB: %u: keyboard", address);
+                if (free->numbered) {
+                        bmdsInfo("USB: %u: keyboard, report %u%s", address, unsigned(free->keyboardId),
+                                 layout.isValid() ? ", and its mouse" : "");
+                } else {
+                        bmdsInfo("USB: %u: keyboard", address);
+                }
         } else if (kind == Hid::Kind::Pad) {
                 bmdsInfo("USB: %u: pad%u", address, pad);
         } else {
@@ -563,7 +578,8 @@ void UsbHost::hidMounted(uint8_t address, uint8_t instance, Span<const uint8_t> 
         if (kind == Hid::Kind::Keyboard) {
                 free->keys.setLocks(locks);
                 free->leds = locks;
-                (void)tuh_hid_set_report(address, instance, 0, HID_REPORT_TYPE_OUTPUT, &free->leds, 1);
+                // The LEDs of a numbered keyboard aren't driven yet: its output report has an ID.
+                if (!free->numbered) (void)tuh_hid_set_report(address, instance, 0, HID_REPORT_TYPE_OUTPUT, &free->leds, 1);
                 setKeyboardIdle(address, instance);
         }
         arm(*free);
@@ -581,7 +597,8 @@ void UsbHost::hidUnmounted(uint8_t address, uint8_t instance) {
         Hid *h = hid(address, instance);
         if (h == nullptr) return;
         if (h->kind == Hid::Kind::Keyboard) h->keys.releaseAll(emitKey, this);
-        if (h->kind == Hid::Kind::Mouse) Input::pointer(PointerEvent()); // its buttons up
+        if (h->kind == Hid::Kind::Mouse || (h->numbered && h->layout.isValid()))
+                Input::pointer(PointerEvent()); // its buttons up
         if (h->kind == Hid::Kind::Pad) Pads::detach(h->pad);
         {
                 Mutex::Locker lock(_lock, WaitForever);
@@ -605,12 +622,26 @@ void UsbHost::hidReport(uint8_t address, uint8_t instance, const uint8_t *data, 
                 ++h->reports;
         }
         if (h != nullptr && h->kind == Hid::Kind::Keyboard) {
-                const auto now = static_cast<uint32_t>(System::uptimeUs() / 1000);
-                // A boot report: modifiers, a reserved byte, then up to six keys down.
-                if (now - h->attachedMs < Input::AttachKeyMs)
-                        for (uint16_t i = 2; i < length && i < 8; ++i)
-                                if (data[i] >= HidKey::A) Input::attachKey(data[i]); // below: none, or errors
-                if (h->keys.report(Span<const uint8_t>(data, length), now, emitKey, this)) setLocks(h->keys.locks());
+                // A numbered keyboard's report starts with its ID; another ID's is its mouse's.
+                const uint8_t *keys = data;
+                uint16_t       keysLength = length;
+                const bool     isKeys = !h->numbered || (length >= 1 && data[0] == h->keyboardId);
+                if (h->numbered && isKeys) {
+                        ++keys;
+                        --keysLength;
+                }
+                if (isKeys) {
+                        const auto now = static_cast<uint32_t>(System::uptimeUs() / 1000);
+                        // A boot report: modifiers, a reserved byte, then up to six keys down.
+                        if (now - h->attachedMs < Input::AttachKeyMs)
+                                for (uint16_t i = 2; i < keysLength && i < 8; ++i)
+                                        if (keys[i] >= HidKey::A) Input::attachKey(keys[i]); // below: none, or errors
+                        if (h->keys.report(Span<const uint8_t>(keys, keysLength), now, emitKey, this))
+                                setLocks(h->keys.locks());
+                } else if (h->reportProtocol) {
+                        PointerEvent p;
+                        if (h->layout.decode(Span<const uint8_t>(data, length), p)) Input::pointer(p); // else another ID's
+                }
         } else if (h != nullptr && h->kind == Hid::Kind::Pad) {
                 Pads::reportHid(h->pad, Span<const uint8_t>(data, length));
         } else if (h != nullptr && h->kind == Hid::Kind::Mouse && h->reportProtocol) {

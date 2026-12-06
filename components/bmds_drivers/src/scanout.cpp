@@ -431,6 +431,7 @@ Error Scanout::start(const Config &config, Surface &surface) {
         _running = true;
         surface.setScanning(true);
         Error err = startLink();
+        if (err.isOk() && config.onLinkUp != nullptr) err = runLinkHook();
         if (err.isOk()) err = startDpi();
         if (err.isOk()) {
                 Task::Config tc;
@@ -689,6 +690,30 @@ Error Scanout::startLink() {
         mipi_dsi_host_ll_set_timeout_count(host, 0, 0, 0, 0, 0, 0, 0);
         mipi_dsi_phy_ll_set_max_read_time(host, 6000);
         mipi_dsi_phy_ll_set_stop_wait_time(host, 0x3f);
+        return Error::Ok;
+}
+
+// The host's command-mode defaults for a panel (IDF's esp_lcd_new_panel_io_dbi: low-power
+// transfers, each command acknowledged), then the panel's set-up (`Config::onLinkUp`).
+Error Scanout::runLinkHook() {
+        dsi_host_dev_t *host = _hw->hal.host;
+        mipi_dsi_host_ll_enable_te_ack(host, false);
+        mipi_dsi_host_ll_enable_cmd_ack(host, true);
+        for (uint8_t i = 0; i < 3; ++i) {
+                mipi_dsi_host_ll_set_gen_short_wr_speed_mode(host, i, MIPI_DSI_LL_TRANS_SPEED_LP);
+                mipi_dsi_host_ll_set_gen_short_rd_speed_mode(host, i, MIPI_DSI_LL_TRANS_SPEED_LP);
+        }
+        mipi_dsi_host_ll_set_gen_long_wr_speed_mode(host, MIPI_DSI_LL_TRANS_SPEED_LP);
+        for (uint8_t i = 0; i < 2; ++i) mipi_dsi_host_ll_set_dcs_short_wr_speed_mode(host, i, MIPI_DSI_LL_TRANS_SPEED_LP);
+        mipi_dsi_host_ll_set_dcs_long_wr_speed_mode(host, MIPI_DSI_LL_TRANS_SPEED_LP);
+        mipi_dsi_host_ll_set_dcs_short_rd_speed_mode(host, 0, MIPI_DSI_LL_TRANS_SPEED_LP);
+        mipi_dsi_host_ll_set_mrps_speed_mode(host, MIPI_DSI_LL_TRANS_SPEED_LP);
+        return _config.onLinkUp(_config.onRestartArg, *this);
+}
+
+Error Scanout::dcsWrite(uint8_t command, const void *param, size_t bytes) {
+        if (!_running || _hw == nullptr || bytes > UINT16_MAX) return Error::InvalidState;
+        mipi_dsi_hal_host_gen_write_dcs_command(&_hw->hal, 0, command, 1, param, static_cast<uint16_t>(bytes));
         return Error::Ok;
 }
 

@@ -11,6 +11,7 @@
 #include <bmds/display.h>
 #include <bmds/i2cbus.h>
 #include <bmds/log.h>
+#include <bmds/st7701s.h>
 #include <bmds/staticobject.h>
 #include <bmds/sysconf.h>
 
@@ -205,7 +206,8 @@ namespace {
 
 Result<Display *> Display::display(size_t number) {
         const BoardDisplay &d = board().display;
-        if (number >= MaxDisplays || d.bridge != BoardDisplayBridge::Lt8912b)
+        if (number >= MaxDisplays ||
+            (d.bridge != BoardDisplayBridge::Lt8912b && d.bridge != BoardDisplayBridge::St7701s))
                 return makeError<Display *>(Error::NotSupported);
         StaticObject<Display> &slot = displays[number];
         if (!slot.isCreated()) {
@@ -221,6 +223,7 @@ Result<Display *> Display::display(size_t number) {
                 const Error err = Stats::add(slot->_stats);
                 if (err.isError()) bmdsWarn("display%u's counters aren't shown: %s", unsigned(number), err.desc());
         }
+        if (!slot->_attached && d.bridge == BoardDisplayBridge::St7701s) slot->_attached = true; // no bridge chip
         if (!slot->_attached) { // tried again until the bridge answers
                 const Error err = slot->_bridge.attach();
                 if (err.isError()) return makeError<Display *>(err);
@@ -295,11 +298,17 @@ Result<VideoTiming> Display::fitMode(const VideoTiming &mode, uint8_t lanes, uin
 
 Error Display::start(const VideoTiming &mode, Surface::Buffering buffering, uint32_t laneMbps) {
         stop();
-        auto [timing, ferr] = fitMode(mode);
-        if (ferr.isError()) return ferr;
         const BoardDisplay &d = board().display;
+        // A panel has one mode of its own: the one asked for is not used.
+        const bool panel = d.bridge == BoardDisplayBridge::St7701s;
+        auto [timing, ferr] = fitMode(panel ? St7701s::timing() : mode);
+        if (ferr.isError()) return ferr;
         Scanout::Config     c;
         c.timing = timing;
+        if (panel) {
+                c.onLinkUp = St7701s::init;
+                if (laneMbps == 0) laneMbps = d.laneMbps;
+        }
         c.lanes = d.dsiLanes;
         c.phyLdo = d.phyLdo;
         c.phyLdoMv = d.phyLdoMv;
@@ -310,9 +319,10 @@ Error Display::start(const VideoTiming &mode, Surface::Buffering buffering, uint
         _timing = timing;
         if (_number == 0) _outputOn = outputByPolicy(_viewers.load(std::memory_order_acquire));
         Error err = _surface.start(timing.hActive, timing.vActive, buffering, Memory::Lifetime::System);
-        if (err.isOk()) err = _bridge.configure(timing, d.dsiLanes, true);
+        if (err.isOk() && !panel) err = _bridge.configure(timing, d.dsiLanes, true);
         if (err.isOk()) err = _scanout.start(c, _surface);
-        if (err.isOk()) err = _bridge.resetReceiver();
+        if (err.isOk() && !panel) err = _bridge.resetReceiver();
+        if (err.isOk() && panel && _outputOn) err = St7701s::setBacklight(true);
         if (err.isOk() && !_outputOn) err = setOutput(false, StartTimeoutMs); // as it was before
         if (err.isError()) stop();
         return err;
@@ -349,11 +359,16 @@ void Display::wake() {
 // The scan dark or lit (the scanout's task): the HDMI transmitter follows, off while dark so the
 // monitor sleeps.
 void Display::onDark(void *arg, bool dark) {
+        if (board().display.bridge == BoardDisplayBridge::St7701s) {
+                (void)St7701s::setBacklight(!dark); // a panel sleeps by its backlight
+                return;
+        }
         (void)static_cast<Display *>(arg)->_bridge.setOutput(!dark);
         return;
 }
 
 Error Display::show(Surface &surface, const VideoTiming &mode, uint8_t lanes, uint32_t minKhz, unsigned int timeoutMs) {
+        if (board().display.bridge == BoardDisplayBridge::St7701s) return Error::NotSupported; // a panel's one mode
         const uint8_t n = lanes != 0 ? lanes : board().display.dsiLanes;
         auto [timing, err] = fitMode(mode, n, minKhz);
         if (err.isError()) return err;
@@ -372,6 +387,7 @@ Error Display::readEdidBlock(I2cBus &bus, uint8_t n, uint8_t (&block)[Edid::Bloc
 }
 
 Result<Edid> Display::monitor() {
+        if (board().display.bridge == BoardDisplayBridge::St7701s) return makeError<Edid>(Error::NotSupported);
         uint8_t     block[Edid::BlockBytes];
         const Error err = readEdidBlock(_bridge.bus(), 0, block);
         if (err.isError()) return makeError<Edid>(err);
@@ -383,6 +399,8 @@ Result<Edid> Display::monitor() {
 }
 
 void Display::stop() {
+        if (board().display.bridge == BoardDisplayBridge::St7701s && _scanout.isRunning())
+                (void)St7701s::setBacklight(false);
         _scanout.stop();
         _surface.stop();
         return;
@@ -399,6 +417,7 @@ Error Display::claim(const char *owner) {
 // program's full-screen mode, or surface 0's).
 void Display::onLinkRestart(void *arg) {
         auto &self = *static_cast<Display *>(arg);
+        if (board().display.bridge == BoardDisplayBridge::St7701s) return; // a panel keeps its set-up
         if (self._bridge.configure(self._scanout.timing(), self._scanout.lanes(), true).isOk()) {
                 (void)self._bridge.resetReceiver();
                 if (self._scanout.isDark()) (void)self._bridge.setOutput(false); // configure() turned it on

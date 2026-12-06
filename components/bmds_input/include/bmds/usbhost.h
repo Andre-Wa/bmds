@@ -13,6 +13,7 @@
 #include <bmds/config.h>
 #include <bmds/error.h>
 #include <bmds/keyboarddecoder.h>
+#include <bmds/keyboardlayout.h>
 #include <bmds/mouselayout.h>
 #include <bmds/mutex.h>
 #include <bmds/result.h>
@@ -188,6 +189,8 @@ class UsbHost {
                                 uint8_t         pad = 0;                // a pad's number (Pads)
                                 uint8_t         leds = 0;               // the LED report being sent (it must stay put)
                                 bool            reportProtocol = false; // a mouse's reports decoded by layout
+                                bool            numbered = false;       // a keyboard (not boot) whose reports carry an ID
+                                uint8_t         keyboardId = 0;         // that ID: the other IDs' reports are its mouse's
                                 uint32_t        attachedMs = 0;         // uptime when it was attached
                                 bool            armed = false;          // a report transfer asked for
                                 uint32_t        retryMs = 0;            // when to ask again (not armed)

@@ -340,7 +340,7 @@ namespace {
                 Display *d = display0(ctx);
                 if (d == nullptr || isClaimed(ctx)) return Shell::ExitFailure;
                 d->stop();
-                (void)d->bridge().setOutput(false);
+                if (board().display.bridge == BoardDisplayBridge::Lt8912b) (void)d->bridge().setOutput(false);
                 return Shell::ExitSuccess;
         }
 

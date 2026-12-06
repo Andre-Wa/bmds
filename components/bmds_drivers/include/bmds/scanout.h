@@ -68,6 +68,12 @@ class Scanout {
                                 int         core = 1;     ///< The supervisor task's core.
                                 void (*onRestart)(void *arg) =
                                         nullptr;              ///< After a rebuild of the link: re-lock the bridge chip.
+                                /**
+                                 * Once, with the DSI link up and the video not started: sets up a
+                                 * panel over DCS (`dcsWrite()`), in low-power command mode. Its error stops
+                                 * `start()`. Not called again at a rebuild of the link.
+                                 */
+                                Error (*onLinkUp)(void *arg, Scanout &scanout) = nullptr;
                                 void *onRestartArg = nullptr; ///< Its argument (`onDark`'s too).
                                 /** After a change to dark or lit (`setDark()`), on the supervisor's task. */
                                 void (*onDark)(void *arg, bool dark) = nullptr;
@@ -123,6 +129,16 @@ class Scanout {
 
                 /** @brief Stops sending and frees everything. Idempotent. */
                 void stop();
+
+                /**
+                 * @brief Sends the DCS command @p command with @p bytes of parameters to the panel, in
+                 *        low-power mode (the host acknowledges it).
+                 * @note Only while the link is up and the video isn't started: from
+                 *       `Config::onLinkUp`.
+                 * @return `Ok`, or `InvalidState` (no link).
+                 * @blocking
+                 */
+                Error dcsWrite(uint8_t command, const void *param, size_t bytes);
 
                 /**
                  * @brief Sends @p surface (started, the mode's width, at most its
@@ -285,6 +301,7 @@ class Scanout {
                 static void supervisorTask(void *arg);
                 void        supervise();
                 Error       startLink();
+                Error       runLinkHook();
                 Error       startDpi();
                 void        configureBridge();
                 Error       planFor(const Surface &surface, const VideoTiming &timing,
