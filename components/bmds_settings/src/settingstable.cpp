@@ -321,6 +321,14 @@ namespace SettingsTable {
                 };
 
                 constexpr Row InputRows[] = {
+                        section("Touch screen"),
+                        {.key = "input/touch/mode",
+                         .label = "Acts as",
+                         .choices = "direct=Where you touch|trackpad=A trackpad"},
+                        {.key = "input/touch/speed", .label = "Trackpad speed", .unit = "%", .editor = E::Slider},
+                        {.key = "input/touch/acceleration", .label = "Trackpad acceleration"},
+                        {.key = "input/touch/tap-drag", .label = "Tap, then drag within", .unit = "ms", .editor = E::Slider},
+                        {.key = "input/touch/natural-scroll", .label = "Scroll with the fingers"},
                         section("Gamepads"),
                         {.key = "input/gamepads", .label = "Your mappings", .editor = E::File},
                 };

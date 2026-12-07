@@ -19,8 +19,12 @@
 #include <bmds/io.h>
 #include <bmds/log.h>
 #include <bmds/staticobject.h>
+#include <bmds/string.h>
+#include <bmds/sysconf.h>
+#include <bmds/system.h>
 #include <bmds/task.h>
 #include <bmds/touch.h>
+#include <bmds/touchpad.h>
 
 BMDS_NAMESPACE_BEGIN
 
@@ -39,8 +43,25 @@ namespace {
 
         constexpr uint8_t DefaultAddress = 0x5D; // INT low at reset (the other: 0x14)
 
-        constinit StaticObject<IoClaim> pins;
-        constinit Task                  task;
+        // How the touch screen moves the pointer (the Settings app's Keyboard & Gamepads page).
+        BMDS_SYSCONF(inputTouchMode, "input/touch/mode", Config::Type::Enum, "direct",
+                     "The touch screen's pointer: where the finger is (direct), or a trackpad", 0, 0, "direct|trackpad",
+                     nullptr)
+        BMDS_SYSCONF(inputTouchSpeed, "input/touch/speed", Config::Type::Int, "100",
+                     "Trackpad: the pointer's travel per travel of the finger, in percent", 25, 400, nullptr, nullptr)
+        BMDS_SYSCONF(inputTouchAcceleration, "input/touch/acceleration", Config::Type::Bool, "false",
+                     "Trackpad: a fast finger moves the pointer farther", 0, 0, nullptr, nullptr)
+        BMDS_SYSCONF(inputTouchNaturalScroll, "input/touch/natural-scroll", Config::Type::Bool, "true",
+                     "Trackpad: two fingers scroll the content along with them", 0, 0, nullptr, nullptr)
+
+        BMDS_SYSCONF(inputTouchTapDrag, "input/touch/tap-drag", Config::Type::Int, "300",
+                     "Trackpad: a tap's press is kept this long (ms), for a touch to drag with it; 0: a tap is a click at once",
+                     0, 1000, nullptr, nullptr)
+
+        constinit StaticObject<IoClaim>          pins;
+        constinit StaticObject<SysConf::Watcher> watcher;
+        constinit Task                           task;
+        constinit TouchPad                       touchPad;
 
         I2cDevice *device = nullptr;
         uint32_t   rangeX = 0; // the controller's coordinates
@@ -84,18 +105,28 @@ namespace {
                 return Error::Ok;
         }
 
-        void send(uint16_t x, uint16_t y, uint8_t buttons) {
-                PointerEvent e;
-                e.absolute = true;
-                e.x = x;
-                e.y = y;
-                e.buttons = buttons;
-                Input::pointer(e);
+        void emit(void *, const PointerEvent &event) {
+                Input::pointer(event);
+                return;
+        }
+
+        // The settings, read at boot and when one changes.
+        void loadSettings(void *) {
+                TouchPad::Settings s;
+                String             mode;
+                if (SysConf::get("input/touch/mode", mode).isOk()) s.trackpad = mode.view() == StringView("trackpad");
+                if (const Result<int32_t> speed = SysConf::getInt("input/touch/speed"); speed.isOk() && speed.value() > 0)
+                        s.speedPercent = static_cast<uint16_t>(speed.value());
+                if (const Result<int32_t> w = SysConf::getInt("input/touch/tap-drag"); w.isOk() && w.value() >= 0)
+                        s.tapDragMs = static_cast<uint16_t>(w.value());
+                if (const Result<bool> a = SysConf::getBool("input/touch/acceleration"); a.isOk()) s.accelerate = a.value();
+                if (const Result<bool> n = SysConf::getBool("input/touch/natural-scroll"); n.isOk()) s.naturalScroll = n.value();
+                touchPad.setSettings(s);
                 return;
         }
 
         // The controller's point in the screen's pixels: swapped, inverted, scaled.
-        void toScreen(uint32_t x, uint32_t y, uint16_t &sx, uint16_t &sy) {
+        void toScreen(uint32_t x, uint32_t y, int32_t &sx, int32_t &sy) {
                 uint32_t rx = rangeX, ry = rangeY, w = screenX, h = screenY;
                 if (swapXy) {
                         std::swap(x, y);
@@ -106,33 +137,41 @@ namespace {
                 if (invertX) x = rx - 1 - x;
                 if (invertY) y = ry - 1 - y;
                 // The ends of the controller's range land on the screen's edge pixels.
-                sx = static_cast<uint16_t>(rx > 1 ? x * (w - 1) / (rx - 1) : 0);
-                sy = static_cast<uint16_t>(ry > 1 ? y * (h - 1) / (ry - 1) : 0);
+                sx = static_cast<int32_t>(rx > 1 ? x * (w - 1) / (rx - 1) : 0);
+                sy = static_cast<int32_t>(ry > 1 ? y * (h - 1) / (ry - 1) : 0);
                 return;
         }
 
         void entry(void *) {
-                bool     down = false;
-                uint16_t lastX = 0, lastY = 0;
+                uint32_t reported = 0; // contacts ignored as jumps, logged as they come (the first few)
                 for (;;) {
                         Task::sleep(PollMs);
+                        const auto now = static_cast<uint32_t>(System::uptimeUs() / 1000);
+                        touchPad.tick(now, emit, nullptr); // a tap's press is let go when its time is up
                         uint8_t status = 0;
                         if (readRegister(RegStatus, &status, 1).isError() || (status & 0x80) == 0) continue;
                         const unsigned points = status & 0x0F;
-                        uint8_t        point[8] = {};
-                        const bool     ok = points == 0 || (points <= 5 && readRegister(RegPoint, point, sizeof(point)).isOk());
+                        uint8_t        point[16] = {};
+                        // The first two points (the pad uses no more).
+                        const size_t   wanted = points >= 2 ? 16 : 8;
+                        const bool     ok = points == 0 || (points <= 5 && readRegister(RegPoint, point, wanted).isOk());
                         (void)writeRegister(RegStatus, 0); // read: the next report may come
                         if (!ok) continue;
-                        if (points == 0) {
-                                if (down) send(lastX, lastY, 0); // the finger is off
-                                down = false;
-                                continue;
+                        TouchPad::Frame frame;
+                        frame.ms = now;
+                        frame.count = static_cast<uint8_t>(points);
+                        for (unsigned i = 0; i < 2 && i < points; ++i) {
+                                const uint8_t *q = point + 8 * i; // id, x (2), y (2), size (2), spare
+                                toScreen(static_cast<uint32_t>(q[1] | q[2] << 8), static_cast<uint32_t>(q[3] | q[4] << 8),
+                                         frame.contact[i].x, frame.contact[i].y);
                         }
-                        toScreen(static_cast<uint32_t>(point[1] | point[2] << 8), static_cast<uint32_t>(point[3] | point[4] << 8),
-                                 lastX, lastY);
-                        if (!down) send(lastX, lastY, 0); // the pointer first goes there, then presses
-                        send(lastX, lastY, PointerEvent::Left);
-                        down = true;
+                        touchPad.frame(frame, emit, nullptr);
+                        if (touchPad.rejected() != reported) {
+                                reported = touchPad.rejected();
+                                if (reported <= 16)
+                                        bmdsInfo("Touch: a contact at %ld,%ld ignored as a jump", long(touchPad.lastRejected().x),
+                                                 long(touchPad.lastRejected().y));
+                        }
                 }
         }
 
@@ -195,6 +234,9 @@ Error Touch::init() {
         screenX = swapXy ? d.vRes : d.hRes;
         screenY = swapXy ? d.hRes : d.vRes;
         (void)writeRegister(RegStatus, 0); // a report left from before
+        loadSettings(nullptr);
+        watcher.create();
+        (void)watcher->start("input/touch", loadSettings, nullptr);
         Task::Config tc;
         tc.name = "touch";
         tc.priority = TaskPriority;

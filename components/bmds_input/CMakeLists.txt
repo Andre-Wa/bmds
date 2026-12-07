@@ -15,6 +15,7 @@ set(BMDS_INPUT_PURE_SRCS
         src/hiddescriptor.cpp
         src/keyboarddecoder.cpp
         src/keyboardlayout.cpp
+        src/touchpad.cpp
         src/mouselayout.cpp
         src/padlayout.cpp
         src/padmapping.cpp
