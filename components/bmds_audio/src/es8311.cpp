@@ -50,12 +50,31 @@ namespace {
 
 } // namespace
 
-Es8311::Es8311(I2cBus &bus, uint8_t address, GpioLine power) : _bus(bus), _power(power), _address(address) {
+Es8311::Es8311(I2cBus &bus, uint8_t address, GpioLine power, GpioLine amplifier)
+    : _bus(bus), _power(power), _amplifier(amplifier), _address(address) {
         for (size_t i = 0; i < ControlCount; ++i) _values[i] = Defaults[i];
+}
+
+void Es8311::amplify(bool on) {
+        if (!_amplifier.isValid()) return;
+        (void)gpio_set_level(static_cast<gpio_num_t>(_amplifier.gpio), (_amplifier.activeLow ? !on : on) ? 1 : 0);
+        return;
 }
 
 Error Es8311::attach() {
         _fault = {};
+        if (_amplifier.isValid()) {
+                // Off, the level first so turning the pin into an output doesn't pulse it on.
+                (void)gpio_set_level(static_cast<gpio_num_t>(_amplifier.gpio), _amplifier.activeLow ? 1 : 0);
+                gpio_config_t amp = {};
+                amp.pin_bit_mask = bmds::gpioMask(_amplifier.gpio);
+                amp.mode = GPIO_MODE_OUTPUT;
+                if (gpio_config(&amp) != ESP_OK) {
+                        _fault = {Error::IoError, -1, 0, 0, "amplifier pin"};
+                        return Error::IoError;
+                }
+                amplify(false);
+        }
         if (_power.isValid()) {
                 // Level first, so turning the pin into an output doesn't pulse it off.
                 const auto pin = static_cast<gpio_num_t>(_power.gpio);
@@ -178,12 +197,16 @@ Error Es8311::start(uint32_t mclkHz, uint32_t rateHz) {
                 if (err.isError()) return err;
         }
         _running = true;
+        amplify(true); // the codec's output is up and unmuted: now the speaker
         return Error::Ok;
 }
 
 Error Es8311::stop() {
-        if (_device == nullptr) return Error::Ok;
         _running = false;
+        if (_device == nullptr) {
+                amplify(false);
+                return Error::Ok;
+        }
         // Mute, then the DAC off, the digital side reset with CSM off and the
         // clocks gated (§9.1). The analog side and VMID stay up: powering them
         // down (0x0D = 0xFC, §9.2) drops both outputs by half the supply, which
@@ -195,6 +218,7 @@ Error Es8311::stop() {
         if (err.isOk()) err = put(R::PowerDac, 0x02, "stop");
         if (err.isOk()) err = put(R::Reset, 0x1f, "stop");
         if (err.isOk()) err = put(R::ClkManager1, 0x00, "stop");
+        amplify(false); // after the mute and the DAC off: silent, whether or not the steps worked
         return err;
 }
 

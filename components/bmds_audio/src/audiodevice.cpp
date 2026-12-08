@@ -226,6 +226,7 @@ namespace {
                         {Io::pad(a.dout), "I2S DOUT"},
                         {Io::pad(a.din), "I2S DIN"},
                         {Io::pad(a.powerOn.gpio), "codec power"},
+                        {Io::pad(a.paEnable.gpio), "speaker amplifier"},
                         {Io::instance(IoKind::I2s, 0), "the codec's I2S"},
                 };
                 IoResource blocked = NoIoResource;
@@ -281,7 +282,7 @@ Error AudioDevice::init() {
         I2cBus *bus = I2cBus::bus(static_cast<size_t>(a.i2c));
         if (bus == nullptr) return Error::NotExist;
         if (Error err = claimPins(a); err.isError()) return err;
-        codecs[0].create(*bus, a.i2cAddr, a.powerOn);
+        codecs[0].create(*bus, a.i2cAddr, a.powerOn, a.paEnable);
         devices[0].create(*codecs[0], static_cast<uint8_t>(0));
         AudioDevice &d = *devices[0];
         d._settings = d.readSettings();

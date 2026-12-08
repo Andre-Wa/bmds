@@ -44,9 +44,11 @@ class Es8311 final : public AudioCodec {
 
                 /**
                  * @brief A codec at @p address on @p bus, its supply switched by
-                 *        @p power (may be invalid).
+                 *        @p power (may be invalid) and the speaker amplifier it
+                 *        drives enabled by @p amplifier (may be invalid): on
+                 *        while the codec plays, off otherwise.
                  */
-                Es8311(I2cBus &bus, uint8_t address, GpioLine power);
+                Es8311(I2cBus &bus, uint8_t address, GpioLine power, GpioLine amplifier = {});
 
                 const char              *name() const override { return "ES8311"; }
                 Error                    attach() override;
@@ -80,9 +82,13 @@ class Es8311 final : public AudioCodec {
                 // Forgets what was written (the chip was reset).
                 void forget();
 
+                // Turns the speaker amplifier on or off (nothing if the board has none).
+                void amplify(bool on);
+
                 I2cBus    &_bus;
                 I2cDevice *_device = nullptr;
                 GpioLine   _power;
+                GpioLine   _amplifier;
                 uint8_t    _address;
                 uint16_t   _chipId = 0;
                 uint8_t    _version = 0;
