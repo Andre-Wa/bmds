@@ -63,7 +63,7 @@ void Es8311::amplify(bool on) {
 
 Error Es8311::attach() {
         _fault = {};
-        if (_amplifier.isValid()) {
+        if (_amplifier.isValid() && !_amplifierReady) { // once: a second gpio_config() of an output is a conflict
                 // Off, the level first so turning the pin into an output doesn't pulse it on.
                 (void)gpio_set_level(static_cast<gpio_num_t>(_amplifier.gpio), _amplifier.activeLow ? 1 : 0);
                 gpio_config_t amp = {};
@@ -73,6 +73,7 @@ Error Es8311::attach() {
                         _fault = {Error::IoError, -1, 0, 0, "amplifier pin"};
                         return Error::IoError;
                 }
+                _amplifierReady = true;
                 amplify(false);
         }
         if (_power.isValid()) {

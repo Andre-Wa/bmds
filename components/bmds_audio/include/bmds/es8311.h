@@ -89,6 +89,7 @@ class Es8311 final : public AudioCodec {
                 I2cDevice *_device = nullptr;
                 GpioLine   _power;
                 GpioLine   _amplifier;
+                bool       _amplifierReady = false; // its pin is an output already (configured once)
                 uint8_t    _address;
                 uint16_t   _chipId = 0;
                 uint8_t    _version = 0;
