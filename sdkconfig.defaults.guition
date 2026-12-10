@@ -11,5 +11,5 @@ CONFIG_BMDS_BOARD_GUITION_JC4880P443C=y
 
 # The flash is not a Winbond W25Q128JV (JEDEC manufacturer 0x68, device 0x4018): QIO is unproven
 # with it. Dual I/O first, as p4da-v2 runs it; QIO is a later, separate step.
-CONFIG_ESPTOOLPY_FLASHMODE_QIO=n
-CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
+CONFIG_SPI_FLASH_SUPPORT_BOYA_CHIP=y
