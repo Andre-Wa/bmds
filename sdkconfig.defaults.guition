@@ -9,7 +9,11 @@
 # already applies, as on the Olimex board.
 CONFIG_BMDS_BOARD_GUITION_JC4880P443C=y
 
-# The flash is not a Winbond W25Q128JV (JEDEC manufacturer 0x68, device 0x4018): QIO is unproven
-# with it. Dual I/O first, as p4da-v2 runs it; QIO is a later, separate step.
+# The flash is a Boya (JEDEC manufacturer 0x68, device 0x4018), not the Winbond W25Q128JV of the Olimex board:
+# it runs in QIO at 80 MHz with ESP-IDF's driver for Boya chips (tested on this board).
 CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_SPI_FLASH_SUPPORT_BOYA_CHIP=y
+
+# The ESP32-C6 coprocessor (bmds_hosted) is an SDIO card to the ESP32-P4: the SD protocol layer's
+# SDIO functions (sdmmc_io_*) are needed. sdkconfig.defaults turns them off for memory cards only.
+CONFIG_SD_ENABLE_SDIO_SUPPORT=y

@@ -42,6 +42,7 @@
 #include <bmds/tmpfs.h>
 #include <bmds/update.h>
 #include <bmds/usbdevice.h>
+#include <bmds/hosted.h>
 #include <bmds/touch.h>
 #include <bmds/usbhost.h>
 #include <bmds/usbserialconsole.h>
@@ -132,6 +133,7 @@ namespace {
                 {"usbdev", startUsbDevice},           // usb/device/mode: the console port as a USB device
                 {"net", bmds::EthernetDevice::init},  // eth0 (devplan/network.md)
                 {"ip", bmds::NetStack::init},         // lwIP, lo, and eth0's addresses from sysconf
+                {"hosted", bmds::Hosted::init},            // the ESP32-C6 link, started in a task (after ip)
                 {"ssh", startSsh},                    // dropbear from the card while net/ssh/server is on
                 {"guinet", bmds::GuiService::listen}, // remote programs on the loopback while gui/listen says so
                 {"netmounts", startNetMounts},        // net/mounts' filesystems, mounted once the network is up

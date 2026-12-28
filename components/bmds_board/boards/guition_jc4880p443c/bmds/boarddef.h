@@ -198,6 +198,7 @@ namespace Detail {
                                 .reset = {.gpio = 54, .activeLow = false},
                         },
                 // No serial number of its own: the chip's factory MAC address.
+                .serial = chipMacSerial,
                 .pins = BoardPins,
                 .connectors = {}, // no expansion connector is described yet
                 .jpegCodecs = 1,

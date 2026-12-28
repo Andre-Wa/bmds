@@ -26,3 +26,5 @@ bench-results/
 
 # tools/release output
 release/
+
+thirdparty/
