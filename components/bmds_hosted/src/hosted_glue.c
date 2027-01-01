@@ -62,8 +62,14 @@ int bmds_hosted_start(void) {
         err = rpc_register_event_callbacks();
         if (err != ESP_OK) return err;
         started = 1;
-        ESP_LOGI(TAG, "the link to the coprocessor is starting");
+        ESP_LOGI(TAG, "the link to the coprocessor is set up");
         return ESP_OK;
+}
+
+int bmds_hosted_connect(void) {
+        if (!started) return ESP_ERR_INVALID_STATE;
+        ESP_LOGI(TAG, "connecting to the coprocessor (reset on GPIO54, then the SDIO card)");
+        return transport_drv_reconfigure();
 }
 
 int bmds_hosted_is_up(void) {

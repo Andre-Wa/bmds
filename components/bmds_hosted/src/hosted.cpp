@@ -23,7 +23,7 @@ BMDS_NAMESPACE_BEGIN
 
 namespace {
 
-        constexpr unsigned LinkWaitMs = 20'000; // the coprocessor's reset alone is 1.5 s
+        constexpr unsigned LinkWaitMs = 5'000; // after the connection: for the up notice (the connection waits itself)
         constexpr unsigned TaskPriority = 3;
         constexpr size_t   TaskStack = 4096;
 
@@ -31,17 +31,19 @@ namespace {
 
         void entry(void *) {
                 const int err = bmds_hosted_start();
+                const int connected = err != 0 ? err : bmds_hosted_connect(); // blocks: the reset and the card's init
                 if (err != 0) {
                         bmdsErr("Hosted: the link didn't start (esp_err 0x%x)", unsigned(err));
                 } else {
                         unsigned waited = 0;
-                        while (!bmds_hosted_is_up() && waited < LinkWaitMs) {
+                        while (connected == 0 && !bmds_hosted_is_up() && waited < LinkWaitMs) {
                                 Task::sleep(100);
                                 waited += 100;
                         }
-                        if (!bmds_hosted_is_up()) {
-                                bmdsErr("Hosted: the ESP32-C6 didn't answer in %u s (is its firmware 2.12.9?)",
-                                        LinkWaitMs / 1000);
+                        if (connected != 0 || !bmds_hosted_is_up()) {
+                                bmdsErr("Hosted: the ESP32-C6 didn't answer (esp_err 0x%x): is its firmware 2.12.9, "
+                                        "and is the SDIO wiring the one in the board definition?",
+                                        unsigned(connected));
                         } else {
                                 unsigned major = 0, minor = 0, patch = 0, hostMajor = 0, hostMinor = 0, hostPatch = 0;
                                 bmds_hosted_host_version(&hostMajor, &hostMinor, &hostPatch);

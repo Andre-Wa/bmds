@@ -15,8 +15,15 @@
 extern "C" {
 #endif
 
-/** Starts the link: the transport (SDIO) and the RPC to the coprocessor. 0, or an `esp_err_t`. Once. */
+/** Sets the link up: the transport's tasks and the RPC. Doesn't talk to the coprocessor yet. 0, or an `esp_err_t`. Once. */
 int bmds_hosted_start(void);
+
+/**
+ * Connects to the coprocessor: resets it (its reset line) and brings up the SDIO card, then waits for it to be
+ * ready. This is what esp_hosted_connect_to_slave() does, and what esp_hosted_init() leaves out. It blocks, for
+ * about 2 seconds if the coprocessor answers and up to some 20 if it doesn't. 0, or an `esp_err_t`.
+ */
+int bmds_hosted_connect(void);
 
 /** Nonzero once the coprocessor has answered on the transport. */
 int bmds_hosted_is_up(void);

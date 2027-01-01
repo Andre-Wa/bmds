@@ -64,6 +64,7 @@ if(COMMAND idf_component_register)
                                     ${BMDS_LWIP_SRCS}
                                     src/ethernetdevice.cpp
                                     src/httptls.cpp
+                                    src/inetpton.cpp
                                     src/netcommand.cpp
                                     src/netflow.cpp
                                     src/netinterface.cpp

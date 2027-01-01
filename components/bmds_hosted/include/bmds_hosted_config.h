@@ -34,6 +34,11 @@
 #define CONFIG_ESP_HOSTED_SDIO_RX_Q_SIZE 20
 #define CONFIG_ESP_HOSTED_SDIO_TX_Q_SIZE 20
 
+// The receive mode has to be the coprocessor firmware's: 2.12.9 as ESP-Hosted builds it sends in "streaming"
+// mode, and a host in "packet" mode (this symbol unset) stops at the first message with an assert
+// ("SDIO mode mismatch: slave is in streaming").
+#define CONFIG_ESP_HOSTED_SDIO_OPTIMIZATION_RX_STREAMING_MODE 1
+
 // The coprocessor's reset (active high), pulsed at every boot: BMDS restarts from the USB's reset
 // lines while the coprocessor stays powered, and a known state is worth the wait.
 #define CONFIG_ESP_HOSTED_GPIO_SLAVE_RESET_SLAVE 54
